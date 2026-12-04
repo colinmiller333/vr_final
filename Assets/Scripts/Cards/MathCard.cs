@@ -1,16 +1,26 @@
 using UnityEngine;
 
-public class MathCard : MonoBehaviour
+public class MathCard
 {
-    // Start is called once before the first execution of Update after the MonoBehaviour is created
-    void Start()
+    public Ships ship;
+    public string mathProblem;
+    public int answer;
+
+    // Returns the shipp assigned to the card
+    public static void GetShip()
     {
-        
+
     }
 
-    // Update is called once per frame
-    void Update()
+    //Returns the displayed math problem
+    public static void GetMathProblem()
     {
-        
+
+    }
+
+    //Returns the Correct Answer
+    public static void GetAnswer()
+    {
+
     }
 }
