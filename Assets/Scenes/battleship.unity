@@ -1836,6 +1836,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::BattleshipStart
   battleshipModel: {fileID: 2000000000}
   gameManager: {fileID: 2000000007}
+  leftController: {fileID: 1738463805}
+  rightController: {fileID: 1555303431}
+  uiMaterial: {fileID: 2100000, guid: 280fa133c96342dbaf7a3a6e36c7770b, type: 2}
 --- !u!1 &2000000004
 GameObject:
   m_ObjectHideFlags: 0

@@ -20,6 +20,11 @@ public class GameBoard : MonoBehaviour
     // Initializes the Game Board
     public void InitalizeBoard()
     {
+        if (isInitialized)
+        {
+            return;
+        }
+
         if(positionPrefab == null)
         {
             Debug.LogError("GameBoard Error: Prefab has not been assigned.");
@@ -297,6 +302,7 @@ public class GameBoard : MonoBehaviour
 
             ship.occupiedPositions.Clear();
             ship.isPlaced = false;
+            ship.isSunk = false;
         }
 
         placedShips.Clear();
@@ -311,9 +317,58 @@ public class GameBoard : MonoBehaviour
             if(position != null)
             {
                 position.ClearOccupied();
+                position.hasBeenAttacked = false;
                 position.RemoveHighlight();
             }
         }
+    }
+
+    public enum ShotResult
+    {
+        Invalid,
+        AlreadyAttacked,
+        Miss,
+        Hit,
+        Sunk
+    }
+
+    public ShotResult Attack(int positionNumber, out Ships sunkShip)
+    {
+        sunkShip = null;
+        BoardPosition position = GetPosition(positionNumber);
+        if (position == null)
+            return ShotResult.Invalid;
+        if (position.hasBeenAttacked)
+            return ShotResult.AlreadyAttacked;
+
+        position.hasBeenAttacked = true;
+        Ships ship = position.occupyingShip;
+        if (ship == null)
+            return ShotResult.Miss;
+
+        foreach (int shipPosition in ship.occupiedPositions)
+        {
+            if (!GetPosition(shipPosition).hasBeenAttacked)
+                return ShotResult.Hit;
+        }
+
+        ship.isSunk = true;
+        sunkShip = ship;
+        return ShotResult.Sunk;
+    }
+
+    public bool AllShipsSunk()
+    {
+        if (placedShips.Count == 0)
+            return false;
+
+        foreach (Ships ship in placedShips)
+        {
+            if (ship != null && !ship.isSunk)
+                return false;
+        }
+
+        return true;
     }
 
     // Returns the neigboring spaces around the current space

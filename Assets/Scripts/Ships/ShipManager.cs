@@ -3,56 +3,36 @@ using UnityEngine;
 
 public class ShipManager : MonoBehaviour
 {
+    private static readonly string[] FleetNames =
+        { "Carrier", "Battleship", "Cruiser", "Submarine", "Destroyer" };
+    private static readonly int[] FleetSizes = { 5, 4, 3, 3, 2 };
+
     public List<Ships> ships = new List<Ships>();
-    public List<Ships> availableShips = new List<Ships>();
-    public List<Ships> placedShips = new List<Ships>();
-    public int remainingShips;
 
-    // Initializes all Five ships
-    public static void InitianlizeShips()
+    public void InitializeShips()
     {
+        if (ships.Count != 0)
+            return;
 
+        for (int i = 0; i < FleetNames.Length; i++)
+        {
+            GameObject shipObject = new GameObject(FleetNames[i]);
+            shipObject.transform.SetParent(transform, false);
+            Ships ship = shipObject.AddComponent<Ships>();
+            ship.shipName = FleetNames[i];
+            ship.shipSize = FleetSizes[i];
+            ships.Add(ship);
+        }
     }
 
-    // Returns the ships that have not been placed
-    public static void GetAvailableShips()
+    public Ships GetNextAvailableShip()
     {
+        foreach (Ships ship in ships)
+        {
+            if (!ship.isPlaced)
+                return ship;
+        }
 
-    }
-
-    //Finds a specific ship
-    public static void GetShipByName(string name)
-    {
-
-    }
-
-    // Gets a random ship that has not been placed on the board
-    public static void GetRandomAvailableShip()
-    {
-
-    }
-
-    // Updates ship placement using GameBoard
-    public static void PlaceShip()
-    {
-
-    }
-
-    // Returns how many ships have not been placed
-    public static void GetRemainingShips()
-    {
-
-    }
-
-    // Resets all ships
-    public static void ResetShips()
-    {
-
-    }
-    
-    // Checks if all ships have been placed
-    public static void AreAllShipsPlaced()
-    {
-
+        return null;
     }
 }

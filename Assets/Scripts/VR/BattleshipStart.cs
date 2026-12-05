@@ -8,16 +8,19 @@ public class BattleshipStart : MonoBehaviour
 {
     [SerializeField] private GameObject battleshipModel;
     [SerializeField] private GameManager gameManager;
+    [SerializeField] private Transform leftController;
+    [SerializeField] private Transform rightController;
+    [SerializeField] private Material uiMaterial;
 
     private readonly List<PokeInteractable> touchTargets = new List<PokeInteractable>();
-    private readonly List<TMP_Text> statusLabels = new List<TMP_Text>();
     private bool started;
 
     private void Start()
     {
-        if (battleshipModel == null || gameManager == null || gameManager.gameBoard == null)
+        if (battleshipModel == null || gameManager == null || gameManager.gameBoard == null ||
+            leftController == null || rightController == null || uiMaterial == null)
         {
-            Debug.LogError("Battleship start requires the model, game manager, and board.", this);
+            Debug.LogError("Battleship start requires the model, game manager, board, controller anchors, and UI material.", this);
             return;
         }
 
@@ -70,7 +73,6 @@ public class BattleshipStart : MonoBehaviour
         label.color = Color.yellow;
         label.rectTransform.sizeDelta = new Vector2(bounds.size.x, bounds.size.z);
         label.text = "TOUCH TO START";
-        statusLabels.Add(label);
     }
 
     private void OnTouchStateChanged(InteractableStateChangeArgs args)
@@ -80,15 +82,21 @@ public class BattleshipStart : MonoBehaviour
 
         gameManager.gameObject.SetActive(true);
         gameManager.StartGame();
-        if (!gameManager.gameBoard.isInitialized || gameManager.gameState != GameState.DrawingCard)
+        if (!gameManager.gameBoard.isInitialized || gameManager.gameState != GameState.PlacingShip)
         {
             Debug.LogError("Battleship could not start.", this);
             return;
         }
 
+        VrInteractionManager interaction = GetComponent<VrInteractionManager>();
+        if (interaction == null)
+            interaction = gameObject.AddComponent<VrInteractionManager>();
+        if (!interaction.Initialize(gameManager, battleshipModel, leftController, rightController, uiMaterial))
+            return;
+
         started = true;
-        foreach (TMP_Text label in statusLabels)
-            label.text = "GAME STARTED\nCARDS COMING SOON";
+        foreach (PokeInteractable target in touchTargets)
+            target.gameObject.SetActive(false);
     }
 
     private void OnDestroy()

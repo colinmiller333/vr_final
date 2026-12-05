@@ -6,6 +6,7 @@ public class BoardPosition : MonoBehaviour
     public int row;
     public int column;
     public bool isOccupied;
+    public bool hasBeenAttacked;
     public Ships occupyingShip;
     public bool isHighlighted;
     public Renderer positionRenderer;
@@ -22,6 +23,7 @@ public class BoardPosition : MonoBehaviour
         column = columnNumber;
 
         isOccupied = false;
+        hasBeenAttacked = false;
         occupyingShip = null;
 
         isHighlighted = false;
