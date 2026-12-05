@@ -82,7 +82,7 @@ public class BattleshipStart : MonoBehaviour
 
         gameManager.gameObject.SetActive(true);
         gameManager.StartGame();
-        if (!gameManager.gameBoard.isInitialized || gameManager.gameState != GameState.PlacingShip)
+        if (!gameManager.gameBoard.isInitialized || gameManager.gameState != GameState.SelectingDifficulty)
         {
             Debug.LogError("Battleship could not start.", this);
             return;

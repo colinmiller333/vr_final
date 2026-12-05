@@ -8,5 +8,6 @@ public enum GameState
    SolvingProblem,
    PlacingShip,
    Attacking,
-   GameOver
+   GameOver,
+   SelectingDifficulty
 }

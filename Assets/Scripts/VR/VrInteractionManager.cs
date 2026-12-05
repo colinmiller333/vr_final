@@ -31,6 +31,11 @@ public class VrInteractionManager : MonoBehaviour
     private GameObject restartButton;
     private BoxCollider rotateCollider;
     private BoxCollider restartCollider;
+    private readonly GameObject[] gradeButtons = new GameObject[13];
+    private readonly BoxCollider[] gradeColliders = new BoxCollider[13];
+    private readonly GameObject[] answerButtons = new GameObject[4];
+    private readonly BoxCollider[] answerColliders = new BoxCollider[4];
+    private readonly TMP_Text[] answerLabels = new TMP_Text[4];
     private Material waterMaterial;
     private Material enemyWaterMaterial;
     private Material shipMaterial;
@@ -214,14 +219,21 @@ public class VrInteractionManager : MonoBehaviour
 
         rotateButton = CreateButton("ROTATE", out rotateCollider);
         restartButton = CreateButton("RESTART", out restartCollider);
+        for (int grade = 0; grade < gradeButtons.Length; grade++)
+            gradeButtons[grade] = CreateButton(grade == 0 ? "K" : grade.ToString(), out gradeColliders[grade], 0.12f);
+        for (int index = 0; index < answerButtons.Length; index++)
+        {
+            answerButtons[index] = CreateButton("", out answerColliders[index]);
+            answerLabels[index] = answerButtons[index].GetComponentInChildren<TMP_Text>();
+        }
     }
 
-    private GameObject CreateButton(string label, out BoxCollider collider)
+    private GameObject CreateButton(string label, out BoxCollider collider, float width = 0.22f)
     {
         GameObject button = GameObject.CreatePrimitive(PrimitiveType.Cube);
         button.name = label;
         button.transform.SetParent(transform, false);
-        button.transform.localScale = new Vector3(0.22f, 0.06f, 0.015f);
+        button.transform.localScale = new Vector3(width, 0.06f, 0.015f);
         button.GetComponent<Renderer>().sharedMaterial = shipMaterial;
         collider = button.GetComponent<BoxCollider>();
         collider.isTrigger = true;
@@ -233,7 +245,7 @@ public class VrInteractionManager : MonoBehaviour
         text.fontSize = 0.13f;
         text.color = Color.black;
         text.alignment = TextAlignmentOptions.Center;
-        text.rectTransform.sizeDelta = new Vector2(0.21f, 0.06f);
+        text.rectTransform.sizeDelta = new Vector2(width - 0.01f, 0.06f);
         textObject.transform.SetParent(button.transform, true);
         return button;
     }
@@ -305,6 +317,15 @@ public class VrInteractionManager : MonoBehaviour
                     horizontal = true;
                     gameManager.RestartGame();
                 }
+                else if (button != null)
+                {
+                    int grade = System.Array.IndexOf(gradeColliders, button);
+                    int answer = System.Array.IndexOf(answerColliders, button);
+                    if (grade >= 0)
+                        gameManager.SelectGrade(grade);
+                    else if (answer >= 0)
+                        gameManager.SubmitAnswer(answer);
+                }
                 else if (!enemy && gameManager.gameState == GameState.PlacingShip)
                     gameManager.SubmitPlacement(position, horizontal);
                 else if (enemy && gameManager.gameState == GameState.Attacking)
@@ -338,7 +359,26 @@ public class VrInteractionManager : MonoBehaviour
             distance = restartHit.distance;
             found = true;
         }
-        if (TryGridHit(playerGrid, ray, distance, out int playerPosition, out float playerDistance))
+        foreach (BoxCollider collider in gradeColliders)
+        {
+            if (collider.gameObject.activeSelf && collider.Raycast(ray, out RaycastHit hit, distance))
+            {
+                button = collider;
+                distance = hit.distance;
+                found = true;
+            }
+        }
+        foreach (BoxCollider collider in answerColliders)
+        {
+            if (collider.gameObject.activeSelf && collider.Raycast(ray, out RaycastHit hit, distance))
+            {
+                button = collider;
+                distance = hit.distance;
+                found = true;
+            }
+        }
+        if (gameManager.gameState == GameState.PlacingShip &&
+            TryGridHit(playerGrid, ray, distance, out int playerPosition, out float playerDistance))
         {
             position = playerPosition;
             enemy = false;
@@ -346,7 +386,8 @@ public class VrInteractionManager : MonoBehaviour
             distance = playerDistance;
             found = true;
         }
-        if (TryGridHit(enemyGrid, ray, distance, out int enemyPosition, out float enemyDistance))
+        if (gameManager.gameState == GameState.Attacking &&
+            TryGridHit(enemyGrid, ray, distance, out int enemyPosition, out float enemyDistance))
         {
             position = enemyPosition;
             enemy = true;
@@ -386,8 +427,17 @@ public class VrInteractionManager : MonoBehaviour
         statusText.transform.SetPositionAndRotation(statusPanel.position - statusPanel.forward * 0.008f,
             statusPanel.rotation);
 
-        PositionButton(rotateButton, -0.115f);
-        PositionButton(restartButton, -0.115f);
+        PositionButton(rotateButton, 0f, -0.15f);
+        PositionButton(restartButton, 0f, -0.15f);
+        for (int grade = 0; grade < gradeButtons.Length; grade++)
+        {
+            int column = grade < 7 ? grade : grade - 7;
+            int count = grade < 7 ? 7 : 6;
+            PositionButton(gradeButtons[grade], (column - (count - 1) * 0.5f) * 0.14f,
+                grade < 7 ? -0.15f : -0.22f);
+        }
+        for (int index = 0; index < answerButtons.Length; index++)
+            PositionButton(answerButtons[index], (index - 1.5f) * 0.25f, -0.15f);
         FaceTitle(playerGrid, viewer.transform.position);
         FaceTitle(enemyGrid, viewer.transform.position);
     }
@@ -399,9 +449,10 @@ public class VrInteractionManager : MonoBehaviour
             grid.title.transform.rotation = Quaternion.LookRotation(direction, Vector3.up);
     }
 
-    private void PositionButton(GameObject button, float verticalOffset)
+    private void PositionButton(GameObject button, float horizontalOffset, float verticalOffset)
     {
-        button.transform.SetPositionAndRotation(statusPanel.position + statusPanel.up * verticalOffset -
+        button.transform.SetPositionAndRotation(statusPanel.position + statusPanel.right * horizontalOffset +
+            statusPanel.up * verticalOffset -
             statusPanel.forward * 0.02f, statusPanel.rotation);
         Transform text = button.transform.GetChild(0);
         text.SetPositionAndRotation(button.transform.position - button.transform.forward * 0.01f,
@@ -418,6 +469,15 @@ public class VrInteractionManager : MonoBehaviour
             statusText.text += "\nDirection: " + (horizontal ? "horizontal" : "vertical");
         rotateButton.SetActive(gameManager.gameState == GameState.PlacingShip);
         restartButton.SetActive(gameManager.gameState == GameState.GameOver);
+        foreach (GameObject button in gradeButtons)
+            button.SetActive(gameManager.gameState == GameState.SelectingDifficulty);
+        for (int index = 0; index < answerButtons.Length; index++)
+        {
+            bool show = gameManager.gameState == GameState.SolvingProblem && gameManager.CurrentProblem != null;
+            answerButtons[index].SetActive(show);
+            if (show)
+                answerLabels[index].text = gameManager.CurrentProblem.Choices[index].ToString();
+        }
 
         List<int> preview = null;
         bool validPreview = false;

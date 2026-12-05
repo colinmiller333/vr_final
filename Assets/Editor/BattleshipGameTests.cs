@@ -1,7 +1,11 @@
 #if UNITY_INCLUDE_TESTS
 using System.Collections.Generic;
+using System;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
+using Object = UnityEngine.Object;
+using Random = UnityEngine.Random;
 
 public class BattleshipGameTests
 {
@@ -26,6 +30,7 @@ public class BattleshipGameTests
         game.gameBoard = board;
         game.startOnPlay = false;
         game.StartGame();
+        Assert.IsTrue(game.SelectGrade(0));
     }
 
     [TearDown]
@@ -40,6 +45,18 @@ public class BattleshipGameTests
     {
         foreach (int start in new[] { 1, 11, 21, 31, 41 })
             Assert.IsTrue(game.SubmitPlacement(start, true));
+        Assert.AreEqual(GameState.SolvingProblem, game.gameState);
+    }
+
+    private void AnswerCorrectly()
+    {
+        MathProblem problem = game.CurrentProblem;
+        int answer = -1;
+        for (int i = 0; i < problem.Choices.Count; i++)
+            if (problem.Choices[i] == problem.Answer)
+                answer = i;
+        Assert.GreaterOrEqual(answer, 0);
+        Assert.IsTrue(game.SubmitAnswer(answer));
         Assert.AreEqual(GameState.Attacking, game.gameState);
     }
 
@@ -61,8 +78,11 @@ public class BattleshipGameTests
     {
         PlacePlayerFleet();
         Assert.AreEqual(5, game.OpponentBoard.PlacedShipCount);
+        AnswerCorrectly();
         Assert.IsTrue(game.FireAt(1));
+        AnswerCorrectly();
         Assert.IsFalse(game.FireAt(1));
+        Assert.AreEqual(GameState.Attacking, game.gameState);
 
         int computerShots = 0;
         for (int position = 1; position <= 100; position++)
@@ -73,6 +93,9 @@ public class BattleshipGameTests
         Assert.AreEqual(1, computerShots);
 
         game.RestartGame();
+        Assert.AreEqual(GameState.SelectingDifficulty, game.gameState);
+        Assert.IsNull(game.CurrentProblem);
+        Assert.IsTrue(game.SelectGrade(0));
         Assert.AreEqual(GameState.PlacingShip, game.gameState);
         Assert.AreEqual(0, game.gameBoard.PlacedShipCount);
         Assert.AreEqual(5, game.OpponentBoard.PlacedShipCount);
@@ -111,8 +134,10 @@ public class BattleshipGameTests
         }
         Assert.AreEqual(17, occupied.Count);
 
-        foreach (int position in occupied)
-            Assert.IsTrue(game.FireAt(position));
+        for (int i = 0; i < occupied.Count - 1; i++)
+            game.OpponentBoard.Attack(occupied[i], out _);
+        AnswerCorrectly();
+        Assert.IsTrue(game.FireAt(occupied[occupied.Count - 1]));
 
         Assert.AreEqual(GameState.GameOver, game.gameState);
         Assert.IsTrue(game.isGameOver);
@@ -140,6 +165,7 @@ public class BattleshipGameTests
         {
             if (game.isGameOver)
                 break;
+            AnswerCorrectly();
             Assert.IsTrue(game.FireAt(position));
             turns++;
         }
@@ -152,6 +178,141 @@ public class BattleshipGameTests
                 computerShots++;
         }
         Assert.AreEqual(turns, computerShots);
+    }
+
+    [Test]
+    public void IncorrectAnswerLosesTurnAndCorrectAnswerAllowsOneShot()
+    {
+        PlacePlayerFleet();
+        Assert.IsFalse(game.FireAt(1));
+        Assert.IsFalse(game.SubmitAnswer(-1));
+        MathProblem problem = game.CurrentProblem;
+        int wrong = 0;
+        while (problem.Choices[wrong] == problem.Answer)
+            wrong++;
+        Assert.IsTrue(game.SubmitAnswer(wrong));
+        Assert.AreEqual(GameState.SolvingProblem, game.gameState);
+        Assert.AreNotSame(problem, game.CurrentProblem);
+        int computerShots = 0;
+        for (int position = 1; position <= 100; position++)
+        {
+            if (game.gameBoard.GetPosition(position).hasBeenAttacked)
+                computerShots++;
+            Assert.IsFalse(game.OpponentBoard.GetPosition(position).hasBeenAttacked);
+        }
+        Assert.AreEqual(1, computerShots);
+        AnswerCorrectly();
+        Assert.IsFalse(game.SubmitAnswer(0));
+        Assert.IsTrue(game.FireAt(1));
+        Assert.AreEqual(GameState.SolvingProblem, game.gameState);
+        Assert.IsFalse(game.FireAt(2));
+    }
+
+    [Test]
+    public void GradeSelectionIsRequiredAndCanChangeOnRestart()
+    {
+        game.RestartGame();
+        Assert.AreEqual(GameState.SelectingDifficulty, game.gameState);
+        Assert.IsFalse(game.SelectGrade(-1));
+        Assert.IsFalse(game.SelectGrade(13));
+        Assert.IsFalse(game.SubmitPlacement(1, true));
+        Assert.IsTrue(game.SelectGrade(12));
+        Assert.AreEqual(12, game.SelectedGrade);
+        Assert.IsFalse(game.SelectGrade(0));
+        PlacePlayerFleet();
+        StringAssert.Contains("x", game.CurrentProblem.Prompt);
+    }
+
+    [Test]
+    public void ComputerCanWinFromIncorrectAnswersWithoutPlayerShots()
+    {
+        PlacePlayerFleet();
+        int turns = 0;
+        while (!game.isGameOver && turns < 100)
+        {
+            MathProblem problem = game.CurrentProblem;
+            int wrong = problem.Choices[0] == problem.Answer ? 1 : 0;
+            Assert.IsTrue(game.SubmitAnswer(wrong));
+            turns++;
+        }
+        Assert.IsTrue(game.isGameOver);
+        Assert.AreEqual(GameState.GameOver, game.gameState);
+        StringAssert.Contains("Computer wins", game.Status);
+        int computerShots = 0;
+        for (int position = 1; position <= 100; position++)
+        {
+            if (game.gameBoard.GetPosition(position).hasBeenAttacked)
+                computerShots++;
+            Assert.IsFalse(game.OpponentBoard.GetPosition(position).hasBeenAttacked);
+        }
+        Assert.AreEqual(turns, computerShots);
+    }
+
+    [Test]
+    public void GeneratedProblemsHaveCorrectUniqueChoicesForEveryGrade()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => MathProblemGenerator.Generate(-1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => MathProblemGenerator.Generate(13));
+        for (int grade = 0; grade <= 12; grade++)
+        {
+            for (int sample = 0; sample < 100; sample++)
+            {
+                MathProblem problem = MathProblemGenerator.Generate(grade);
+                MatchCollection matches = Regex.Matches(problem.Prompt, @"-?\d+");
+                List<int> numbers = new List<int>();
+                foreach (Match match in matches)
+                    numbers.Add(int.Parse(match.Value));
+
+                int expected;
+                switch (grade)
+                {
+                    case 0: expected = numbers[0] + numbers[1]; break;
+                    case 1:
+                    case 2:
+                        expected = problem.Prompt.Contains(" - ")
+                            ? numbers[0] - numbers[1] : numbers[0] + numbers[1];
+                        break;
+                    case 3:
+                        expected = problem.Prompt.Contains(" / ")
+                            ? numbers[0] / numbers[1] : numbers[0] * numbers[1];
+                        break;
+                    case 4: expected = numbers[0] * numbers[1]; break;
+                    case 5: expected = numbers[0] * numbers[2] / numbers[1]; break;
+                    case 6:
+                        expected = problem.Prompt.Contains("%")
+                            ? numbers[1] / 4 : numbers[2] * numbers[1] / numbers[0];
+                        break;
+                    case 7:
+                        expected = problem.Prompt.Contains(" + ")
+                            ? numbers[1] - numbers[0] : numbers[1] / numbers[0];
+                        break;
+                    case 8:
+                        expected = problem.Prompt.StartsWith("Solve")
+                            ? (numbers[2] - numbers[1]) / numbers[0] : numbers[0] / numbers[1];
+                        break;
+                    case 9:
+                        expected = problem.Prompt.StartsWith("If")
+                            ? numbers[0] * numbers[2] + numbers[1] : (numbers[2] + numbers[1]) / numbers[0];
+                        break;
+                    case 10:
+                        expected = problem.Prompt.StartsWith("Triangle")
+                            ? numbers[0] * numbers[1] / 2 : 2 * (numbers[0] + numbers[1]);
+                        break;
+                    case 11:
+                        expected = problem.Prompt.StartsWith("Positive")
+                            ? (int)Math.Sqrt(numbers[1]) : numbers[2] * numbers[2] + numbers[1];
+                        break;
+                    default:
+                        expected = problem.Prompt.StartsWith("If")
+                            ? 2 * numbers[0] * numbers[3] + numbers[2] : numbers[0] * numbers[1] + numbers[2];
+                        break;
+                }
+                Assert.AreEqual(expected, problem.Answer, problem.Prompt);
+                Assert.AreEqual(4, problem.Choices.Count);
+                Assert.AreEqual(4, new HashSet<int>(problem.Choices).Count);
+                Assert.Contains(problem.Answer, new List<int>(problem.Choices));
+            }
+        }
     }
 }
 #endif

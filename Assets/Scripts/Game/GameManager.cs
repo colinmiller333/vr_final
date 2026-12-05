@@ -16,6 +16,8 @@ public class GameManager : MonoBehaviour
 
     public GameBoard OpponentBoard { get; private set; }
     public string Status { get; private set; }
+    public int SelectedGrade { get; private set; } = -1;
+    public MathProblem CurrentProblem { get; private set; }
     public event Action Changed;
 
     private ShipManager playerFleet;
@@ -56,20 +58,33 @@ public class GameManager : MonoBehaviour
         currentPlayer = 1;
         requiredPosition = 0;
         isGameOver = false;
-        gameState = GameState.WaitingToStart;
+        gameState = GameState.SelectingDifficulty;
+        SelectedGrade = -1;
+        CurrentProblem = null;
+        currentShip = null;
+        Status = "Choose a grade level to start.";
+        Changed?.Invoke();
+    }
+
+    public bool SelectGrade(int grade)
+    {
+        if (gameState != GameState.SelectingDifficulty || grade < 0 || grade > 12)
+            return false;
 
         if (!PlaceComputerFleet(0))
         {
             Debug.LogError("Battleship could not place the computer fleet.", this);
             Status = "Could not place the computer fleet.";
             Changed?.Invoke();
-            return;
+            return false;
         }
 
+        SelectedGrade = grade;
         currentShip = playerFleet.GetNextAvailableShip();
         gameState = GameState.PlacingShip;
         Status = PlacementInstructions();
         Changed?.Invoke();
+        return true;
     }
 
     private bool InitializeGameObjects()
@@ -173,14 +188,43 @@ public class GameManager : MonoBehaviour
         requiredPosition = 0;
         if (currentShip == null)
         {
-            gameState = GameState.Attacking;
-            Status = "Fleet ready. Fire at a cell on the enemy board.";
+            BeginQuestion("Fleet ready.");
         }
         else
         {
             Status = PlacementInstructions();
         }
         Changed?.Invoke();
+        return true;
+    }
+
+    private void BeginQuestion(string message)
+    {
+        CurrentProblem = MathProblemGenerator.Generate(SelectedGrade);
+        gameState = GameState.SolvingProblem;
+        string grade = SelectedGrade == 0 ? "Kindergarten" : "Grade " + SelectedGrade;
+        Status = message + "\n" + grade + ": " + CurrentProblem.Prompt + "\nSelect an answer.";
+    }
+
+    public bool SubmitAnswer(int choiceIndex)
+    {
+        if (gameState != GameState.SolvingProblem || CurrentProblem == null ||
+            choiceIndex < 0 || choiceIndex >= CurrentProblem.Choices.Count)
+            return false;
+
+        int answer = CurrentProblem.Answer;
+        bool correct = CurrentProblem.Choices[choiceIndex] == answer;
+        CurrentProblem = null;
+        if (correct)
+        {
+            gameState = GameState.Attacking;
+            Status = "Correct! Fire at a cell on the enemy board.";
+            Changed?.Invoke();
+        }
+        else
+        {
+            ComputerTurn("Incorrect. The answer was " + answer + ". Turn lost.");
+        }
         return true;
     }
 
@@ -209,6 +253,12 @@ public class GameManager : MonoBehaviour
             return true;
         }
 
+        ComputerTurn(playerMessage);
+        return true;
+    }
+
+    private void ComputerTurn(string playerMessage)
+    {
         currentPlayer = 2;
         int index = Random.Range(0, computerShots.Count);
         int computerPosition = computerShots[index];
@@ -221,7 +271,7 @@ public class GameManager : MonoBehaviour
             isGameOver = true;
             gameState = GameState.GameOver;
             Changed?.Invoke();
-            return false;
+            return;
         }
 
         string computerMessage = "Computer fired at " + FormatPosition(computerPosition) + ": " +
@@ -235,10 +285,9 @@ public class GameManager : MonoBehaviour
         else
         {
             currentPlayer = 1;
-            Status = playerMessage + "\n" + computerMessage + "\nYour turn: fire at the enemy board.";
+            BeginQuestion(playerMessage + "\n" + computerMessage);
         }
         Changed?.Invoke();
-        return true;
     }
 
     private string PlacementInstructions()
