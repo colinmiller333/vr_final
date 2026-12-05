@@ -1,4 +1,3 @@
-using NUnit.Framework;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -224,7 +223,7 @@ public class GameBoard : MonoBehaviour
     {
         BoardPosition position = GetPosition(positionNumber);
 
-        if (position = null)
+        if (position == null)
         {
             return true;
         }

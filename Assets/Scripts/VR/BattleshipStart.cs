@@ -1,0 +1,102 @@
+using System.Collections.Generic;
+using Oculus.Interaction;
+using Oculus.Interaction.Surfaces;
+using TMPro;
+using UnityEngine;
+
+public class BattleshipStart : MonoBehaviour
+{
+    [SerializeField] private GameObject battleshipModel;
+    [SerializeField] private GameManager gameManager;
+
+    private readonly List<PokeInteractable> touchTargets = new List<PokeInteractable>();
+    private readonly List<TMP_Text> statusLabels = new List<TMP_Text>();
+    private bool started;
+
+    private void Start()
+    {
+        if (battleshipModel == null || gameManager == null || gameManager.gameBoard == null)
+        {
+            Debug.LogError("Battleship start requires the model, game manager, and board.", this);
+            return;
+        }
+
+        foreach (string partName in new[] { "base_001", "base_002" })
+        {
+            Transform board = battleshipModel.transform.Find(partName);
+            Renderer boardRenderer = board != null ? board.GetComponent<Renderer>() : null;
+            if (boardRenderer == null)
+            {
+                Debug.LogError("Battleship model is missing the board renderer " + partName, this);
+                continue;
+            }
+
+            CreateTouchTarget(boardRenderer.bounds);
+        }
+    }
+
+    private void CreateTouchTarget(Bounds bounds)
+    {
+        if (bounds.size.x <= 0f || bounds.size.z <= 0f)
+        {
+            Debug.LogError("Battleship board has invalid bounds for touch interaction.", this);
+            return;
+        }
+
+        GameObject target = new GameObject("Battleship Touch Target");
+        target.transform.SetParent(transform, false);
+        target.transform.SetPositionAndRotation(
+            new Vector3(bounds.center.x, bounds.max.y + 0.005f, bounds.center.z),
+            Quaternion.LookRotation(Vector3.up, Vector3.forward));
+
+        PlaneSurface plane = target.AddComponent<PlaneSurface>();
+        plane.Facing = PlaneSurface.NormalFacing.Forward;
+        BoundsClipper clipper = target.AddComponent<BoundsClipper>();
+        clipper.Size = new Vector3(bounds.size.x, bounds.size.z, 0.1f);
+        ClippedPlaneSurface surface = target.AddComponent<ClippedPlaneSurface>();
+        surface.InjectAllClippedPlaneSurface(plane, new[] { clipper });
+        PokeInteractable poke = target.AddComponent<PokeInteractable>();
+        poke.InjectAllPokeInteractable(surface);
+        poke.WhenStateChanged += OnTouchStateChanged;
+        touchTargets.Add(poke);
+
+        GameObject labelObject = new GameObject("Battleship Status");
+        labelObject.transform.SetParent(target.transform, false);
+        labelObject.transform.localPosition = new Vector3(0f, 0f, 0.01f);
+        labelObject.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+        TextMeshPro label = labelObject.AddComponent<TextMeshPro>();
+        label.alignment = TextAlignmentOptions.Center;
+        label.fontSize = 0.15f;
+        label.color = Color.yellow;
+        label.rectTransform.sizeDelta = new Vector2(bounds.size.x, bounds.size.z);
+        label.text = "TOUCH TO START";
+        statusLabels.Add(label);
+    }
+
+    private void OnTouchStateChanged(InteractableStateChangeArgs args)
+    {
+        if (started || args.NewState != InteractableState.Select)
+            return;
+
+        gameManager.gameObject.SetActive(true);
+        gameManager.StartGame();
+        if (!gameManager.gameBoard.isInitialized || gameManager.gameState != GameState.DrawingCard)
+        {
+            Debug.LogError("Battleship could not start.", this);
+            return;
+        }
+
+        started = true;
+        foreach (TMP_Text label in statusLabels)
+            label.text = "GAME STARTED\nCARDS COMING SOON";
+    }
+
+    private void OnDestroy()
+    {
+        foreach (PokeInteractable target in touchTargets)
+        {
+            if (target != null)
+                target.WhenStateChanged -= OnTouchStateChanged;
+        }
+    }
+}
