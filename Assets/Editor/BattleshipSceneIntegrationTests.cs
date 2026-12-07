@@ -47,15 +47,51 @@ public class BattleshipSceneIntegrationTests
         AssertButtonTarget(interaction, "answerColliders", answer);
         Assert.IsTrue(game.SubmitAnswer(answer));
         AssertGridTarget(interaction, "enemyGrid", true);
-        Assert.IsTrue(game.FireAt(1));
-        Assert.IsFalse(game.FireAt(1));
         AssertNamedButtonTarget(interaction, "gradeMenuCollider");
         ActivateButton(interaction, "gradeMenuCollider");
+        StringAssert.Contains("grade selection", GetStatusText(interaction));
+        StringAssert.Contains("progress will be lost", GetStatusText(interaction));
+        Assert.AreEqual(GameState.Attacking, game.gameState);
+        Assert.AreEqual(5, game.gameBoard.PlacedShipCount);
+        AssertGridBlocked(interaction, "enemyGrid");
+        yield return null;
+        AssertNamedButtonTarget(interaction, "confirmCollider");
+        AssertNamedButtonTarget(interaction, "cancelCollider");
+        ActivateButton(interaction, "cancelCollider");
+        Assert.AreEqual(GameState.Attacking, game.gameState);
+        AssertGridTarget(interaction, "enemyGrid", true);
+        Assert.IsTrue(game.FireAt(1));
+        Assert.IsFalse(game.FireAt(1));
+
+        MathProblem question = game.CurrentProblem;
+        AssertNamedButtonTarget(interaction, "exitCollider");
+        ActivateButton(interaction, "exitCollider");
+        StringAssert.Contains("Exit the game?", GetStatusText(interaction));
+        StringAssert.Contains("progress will be lost", GetStatusText(interaction));
+        Assert.IsTrue(game.gameObject.activeSelf);
+        Assert.AreSame(question, game.CurrentProblem);
+        Assert.IsTrue(game.OpponentBoard.GetPosition(1).hasBeenAttacked);
+        yield return null;
+        AssertNamedButtonTarget(interaction, "cancelCollider");
+        ActivateButton(interaction, "cancelCollider");
+        Assert.AreSame(question, game.CurrentProblem);
+        Assert.AreEqual(5, game.gameBoard.PlacedShipCount);
+
+        AssertNamedButtonTarget(interaction, "gradeMenuCollider");
+        ActivateButton(interaction, "gradeMenuCollider");
+        Assert.AreSame(question, game.CurrentProblem);
+        yield return null;
+        AssertNamedButtonTarget(interaction, "confirmCollider");
+        ActivateButton(interaction, "confirmCollider");
         Assert.AreEqual(GameState.SelectingDifficulty, game.gameState);
         Assert.AreEqual(0, game.gameBoard.PlacedShipCount);
         yield return null;
         AssertNamedButtonTarget(interaction, "exitCollider");
         ActivateButton(interaction, "exitCollider");
+        Assert.IsTrue(game.gameObject.activeSelf);
+        yield return null;
+        AssertNamedButtonTarget(interaction, "confirmCollider");
+        ActivateButton(interaction, "confirmCollider");
         yield return null;
         Assert.IsFalse(game.gameObject.activeSelf);
         Assert.IsNull(start.GetComponentInChildren<VrInteractionManager>());
@@ -77,6 +113,12 @@ public class BattleshipSceneIntegrationTests
             BindingFlags.NonPublic | BindingFlags.Instance).GetValue(interaction);
         typeof(VrInteractionManager).GetMethod("ActivateButton",
             BindingFlags.NonPublic | BindingFlags.Instance).Invoke(interaction, new object[] { button });
+    }
+
+    private static string GetStatusText(VrInteractionManager interaction)
+    {
+        return ((TMPro.TMP_Text)typeof(VrInteractionManager).GetField("statusText",
+            BindingFlags.NonPublic | BindingFlags.Instance).GetValue(interaction)).text;
     }
 
     private static void AssertNamedButtonTarget(VrInteractionManager interaction, string name)
@@ -133,6 +175,18 @@ public class BattleshipSceneIntegrationTests
             Assert.AreEqual(index + 1, args[1]);
             Assert.AreEqual(enemy, args[2]);
         }
+    }
+
+    private static void AssertGridBlocked(VrInteractionManager interaction, string name)
+    {
+        object grid = typeof(VrInteractionManager).GetField(name,
+            BindingFlags.NonPublic | BindingFlags.Instance).GetValue(interaction);
+        Renderer[] cells = (Renderer[])grid.GetType().GetField("cells").GetValue(grid);
+        Vector3 normal = (Vector3)grid.GetType().GetField("normal").GetValue(grid);
+        object[] args = { new Ray(cells[0].transform.position + normal, -normal), 0, false, null, 0f };
+        bool found = (bool)typeof(VrInteractionManager).GetMethod("FindTarget",
+            BindingFlags.NonPublic | BindingFlags.Instance).Invoke(interaction, args);
+        Assert.IsTrue(!found || args[3] != null);
     }
 }
 #endif
