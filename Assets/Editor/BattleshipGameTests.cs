@@ -43,7 +43,7 @@ public class BattleshipGameTests
 
     private void PlacePlayerFleet()
     {
-        foreach (int start in new[] { 1, 11, 21, 31, 41 })
+        foreach (int start in new[] { 1, 21, 41, 61, 81 })
             Assert.IsTrue(game.SubmitPlacement(start, true));
         Assert.AreEqual(GameState.SolvingProblem, game.gameState);
     }
@@ -71,6 +71,126 @@ public class BattleshipGameTests
         Assert.IsFalse(game.SubmitPlacement(1, true));
         Assert.AreEqual(1, game.gameBoard.PlacedShipCount);
         Assert.AreEqual("Battleship", game.currentShip.shipName);
+    }
+
+    [Test]
+    public void ShipsCannotTouchSidesButMayTouchDiagonally()
+    {
+        Assert.IsTrue(game.SubmitPlacement(1, true));
+        Assert.IsFalse(game.SubmitPlacement(6, true));
+        Assert.IsFalse(game.SubmitPlacement(11, true));
+        Assert.IsFalse(game.gameBoard.GetValidTargetPostions(game.currentShip).Contains(11));
+        Assert.IsTrue(game.SubmitPlacement(16, true));
+    }
+
+    [Test]
+    public void ComputerFleetNeverTouchesSides()
+    {
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            game.RestartGame();
+            Assert.IsTrue(game.SelectGrade(0));
+            Assert.AreEqual(5, game.OpponentBoard.PlacedShipCount);
+            for (int position = 1; position <= 100; position++)
+            {
+                BoardPosition cell = game.OpponentBoard.GetPosition(position);
+                if (!cell.isOccupied)
+                    continue;
+                foreach (int adjacent in game.OpponentBoard.GetAdjacentpositions(position))
+                {
+                    BoardPosition neighbor = game.OpponentBoard.GetPosition(adjacent);
+                    Assert.IsTrue(!neighbor.isOccupied || neighbor.occupyingShip == cell.occupyingShip);
+                }
+            }
+        }
+    }
+
+    [Test]
+    public void ComputerTargetsHitsAndContinuesTheirDirection()
+    {
+        ComputerTargeting computer = new ComputerTargeting(new[] { 5, 4, 3, 3, 2 });
+        computer.RecordShot(55, GameBoard.ShotResult.Hit, null);
+        for (int i = 0; i < 50; i++)
+        {
+            Assert.IsTrue(computer.TryChooseShot(out int shot));
+            Assert.Contains(shot, new[] { 45, 54, 56, 65 });
+        }
+        computer.RecordShot(56, GameBoard.ShotResult.Hit, null);
+        for (int i = 0; i < 50; i++)
+        {
+            Assert.IsTrue(computer.TryChooseShot(out int shot));
+            Assert.Contains(shot, new[] { 54, 57 });
+        }
+    }
+
+    [Test]
+    public void ComputerFinishesAdjacentBeforeSkippingAhead()
+    {
+        ComputerTargeting computer = new ComputerTargeting(new[] { 5 });
+        computer.RecordShot(55, GameBoard.ShotResult.Hit, null);
+        foreach (int miss in new[] { 45, 54, 65 })
+            computer.RecordShot(miss, GameBoard.ShotResult.Miss, null);
+        for (int i = 0; i < 20; i++)
+        {
+            Assert.IsTrue(computer.TryChooseShot(out int shot));
+            Assert.AreEqual(56, shot);
+        }
+    }
+
+    [Test]
+    public void ComputerAvoidsImpossibleCellsAndSidesOfSunkShips()
+    {
+        ComputerTargeting computer = new ComputerTargeting(new[] { 3, 2 });
+        computer.RecordShot(2, GameBoard.ShotResult.Miss, null);
+        computer.RecordShot(11, GameBoard.ShotResult.Miss, null);
+        Ships sunk = new GameObject("Sunk test ship").AddComponent<Ships>();
+        try
+        {
+            sunk.shipSize = 2;
+            sunk.occupiedPositions.AddRange(new[] { 55, 56 });
+            computer.RecordShot(55, GameBoard.ShotResult.Hit, null);
+            computer.RecordShot(56, GameBoard.ShotResult.Sunk, sunk);
+            for (int i = 0; i < 100; i++)
+            {
+                Assert.IsTrue(computer.TryChooseShot(out int shot));
+                Assert.AreEqual(-1, Array.IndexOf(
+                    new[] { 1, 2, 11, 45, 46, 54, 55, 56, 57, 65, 66 }, shot));
+            }
+        }
+        finally
+        {
+            Object.DestroyImmediate(sunk.gameObject);
+        }
+    }
+
+    [Test]
+    public void ComputerDoesNotSelectAnIsolatedUnfiredCell()
+    {
+        ComputerTargeting computer = new ComputerTargeting(new[] { 2 });
+        for (int position = 2; position <= 100; position++)
+            computer.RecordShot(position, GameBoard.ShotResult.Miss, null);
+        Assert.IsFalse(computer.TryChooseShot(out _));
+    }
+
+    [Test]
+    public void ComputerCanFinishGamesAcrossDifferentFleets()
+    {
+        for (int seed = 0; seed < 12; seed++)
+        {
+            Random.InitState(seed);
+            game.RestartGame();
+            Assert.IsTrue(game.SelectGrade(0));
+            PlacePlayerFleet();
+            int turns = 0;
+            while (!game.isGameOver && turns < 100)
+            {
+                MathProblem problem = game.CurrentProblem;
+                int wrong = problem.Choices[0] == problem.Answer ? 1 : 0;
+                Assert.IsTrue(game.SubmitAnswer(wrong));
+                turns++;
+            }
+            StringAssert.Contains("Computer wins", game.Status, "Seed " + seed);
+        }
     }
 
     [Test]

@@ -88,15 +88,27 @@ public class BattleshipStart : MonoBehaviour
             return;
         }
 
-        VrInteractionManager interaction = GetComponent<VrInteractionManager>();
-        if (interaction == null)
-            interaction = gameObject.AddComponent<VrInteractionManager>();
-        if (!interaction.Initialize(gameManager, battleshipModel, leftController, rightController, uiMaterial))
+        GameObject gameplay = new GameObject("Battleship Gameplay");
+        gameplay.transform.SetParent(transform, false);
+        VrInteractionManager interaction = gameplay.AddComponent<VrInteractionManager>();
+        if (!interaction.Initialize(gameManager, battleshipModel, leftController, rightController, uiMaterial, ExitGame))
+        {
+            Destroy(gameplay);
+            gameManager.gameObject.SetActive(false);
             return;
+        }
 
         started = true;
         foreach (PokeInteractable target in touchTargets)
             target.gameObject.SetActive(false);
+    }
+
+    private void ExitGame()
+    {
+        started = false;
+        gameManager.gameObject.SetActive(false);
+        foreach (PokeInteractable target in touchTargets)
+            target.gameObject.SetActive(true);
     }
 
     private void OnDestroy()

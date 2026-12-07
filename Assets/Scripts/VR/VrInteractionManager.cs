@@ -35,8 +35,12 @@ public class VrInteractionManager : MonoBehaviour
     private Transform statusPanel;
     private GameObject rotateButton;
     private GameObject restartButton;
+    private GameObject gradeMenuButton;
+    private GameObject exitButton;
     private BoxCollider rotateCollider;
     private BoxCollider restartCollider;
+    private BoxCollider gradeMenuCollider;
+    private BoxCollider exitCollider;
     private readonly GameObject[] gradeButtons = new GameObject[13];
     private readonly BoxCollider[] gradeColliders = new BoxCollider[13];
     private readonly GameObject[] answerButtons = new GameObject[4];
@@ -56,12 +60,14 @@ public class VrInteractionManager : MonoBehaviour
     private bool horizontal = true;
     private int hoveredPlayerPosition;
     private bool initialized;
+    private System.Action exitGame;
 
     public bool Initialize(GameManager manager, GameObject model, Transform leftController, Transform rightController,
-        Material materialTemplate)
+        Material materialTemplate, System.Action onExit)
     {
         if (manager == null || manager.gameBoard == null || manager.OpponentBoard == null ||
-            model == null || leftController == null || rightController == null || materialTemplate == null)
+            model == null || leftController == null || rightController == null || materialTemplate == null ||
+            onExit == null)
         {
             Debug.LogError("Battleship VR requires both boards, the model, and both controller anchors.", this);
             return false;
@@ -97,6 +103,7 @@ public class VrInteractionManager : MonoBehaviour
             return false;
         }
         gameManager = manager;
+        exitGame = onExit;
         CreateMaterials(materialTemplate);
         playerGrid = CreateGrid(playerBounds, "YOUR FLEET", false, viewer.transform.position);
         enemyGrid = CreateGrid(enemyBounds, "ENEMY", true, viewer.transform.position);
@@ -204,14 +211,15 @@ public class VrInteractionManager : MonoBehaviour
 
         GameObject titleObject = new GameObject(title + " Label");
         titleObject.transform.SetParent(transform, false);
-        titleObject.transform.position = grid.center + grid.up * (grid.height * 0.5f + 0.025f) +
+        float labelScale = Mathf.Min(grid.width, grid.height) / 0.15f;
+        titleObject.transform.position = grid.center + grid.up * (grid.height * 0.5f + 0.025f * labelScale) +
             grid.normal * 0.005f;
         grid.title = titleObject.AddComponent<TextMeshPro>();
         grid.title.text = title;
-        grid.title.fontSize = 0.08f;
+        grid.title.fontSize = 0.08f * labelScale;
         grid.title.alignment = TextAlignmentOptions.Center;
         grid.title.color = Color.yellow;
-        grid.title.rectTransform.sizeDelta = new Vector2(grid.width, 0.04f);
+        grid.title.rectTransform.sizeDelta = new Vector2(grid.width, 0.04f * labelScale);
         return grid;
     }
 
@@ -223,7 +231,7 @@ public class VrInteractionManager : MonoBehaviour
         labelObject.transform.rotation = rotation * Quaternion.Euler(90f, 0f, 0f);
         TextMeshPro label = labelObject.AddComponent<TextMeshPro>();
         label.text = text;
-        label.fontSize = 0.04f;
+        label.fontSize = 0.04f * Mathf.Min(width, height) / 0.015f;
         label.color = Color.white;
         label.alignment = TextAlignmentOptions.Center;
         label.rectTransform.sizeDelta = new Vector2(width, height);
@@ -251,6 +259,8 @@ public class VrInteractionManager : MonoBehaviour
 
         rotateButton = CreateButton("ROTATE", out rotateCollider);
         restartButton = CreateButton("RESTART", out restartCollider);
+        gradeMenuButton = CreateButton("GRADES", out gradeMenuCollider);
+        exitButton = CreateButton("EXIT", out exitCollider);
         for (int grade = 0; grade < gradeButtons.Length; grade++)
             gradeButtons[grade] = CreateButton(grade == 0 ? "K" : grade.ToString(), out gradeColliders[grade], 0.12f);
         for (int index = 0; index < answerButtons.Length; index++)
@@ -339,24 +349,15 @@ public class VrInteractionManager : MonoBehaviour
             }
             if (!acted && trigger && !controller.triggerHeld && hasTarget)
             {
-                if (button == rotateCollider)
+                if (button != null)
                 {
-                    horizontal = !horizontal;
-                    rotated = true;
-                }
-                else if (button == restartCollider)
-                {
-                    horizontal = true;
-                    gameManager.RestartGame();
-                }
-                else if (button != null)
-                {
-                    int grade = System.Array.IndexOf(gradeColliders, button);
-                    int answer = System.Array.IndexOf(answerColliders, button);
-                    if (grade >= 0)
-                        gameManager.SelectGrade(grade);
-                    else if (answer >= 0)
-                        gameManager.SubmitAnswer(answer);
+                    if (button == exitCollider)
+                    {
+                        ActivateButton(button);
+                        return;
+                    }
+                    rotated = button == rotateCollider;
+                    ActivateButton(button);
                 }
                 else if (!enemy && gameManager.gameState == GameState.PlacingShip)
                     gameManager.SubmitPlacement(position, horizontal);
@@ -369,6 +370,34 @@ public class VrInteractionManager : MonoBehaviour
         }
         if (previousHover != hoveredPlayerPosition || rotated)
             Refresh();
+    }
+
+    private void ActivateButton(BoxCollider button)
+    {
+        if (button == rotateCollider)
+            horizontal = !horizontal;
+        else if (button == restartCollider || button == gradeMenuCollider)
+        {
+            horizontal = true;
+            hoveredPlayerPosition = 0;
+            gameManager.RestartGame();
+        }
+        else if (button == exitCollider)
+        {
+            initialized = false;
+            gameObject.SetActive(false);
+            exitGame();
+            Destroy(gameObject);
+        }
+        else
+        {
+            int grade = System.Array.IndexOf(gradeColliders, button);
+            int answer = System.Array.IndexOf(answerColliders, button);
+            if (grade >= 0)
+                gameManager.SelectGrade(grade);
+            else if (answer >= 0)
+                gameManager.SubmitAnswer(answer);
+        }
     }
 
     private bool FindTarget(Ray ray, out int position, out bool enemy, out BoxCollider button, out float distance)
@@ -389,6 +418,18 @@ public class VrInteractionManager : MonoBehaviour
         {
             button = restartCollider;
             distance = restartHit.distance;
+            found = true;
+        }
+        if (gradeMenuButton.activeSelf && gradeMenuCollider.Raycast(ray, out RaycastHit gradeMenuHit, distance))
+        {
+            button = gradeMenuCollider;
+            distance = gradeMenuHit.distance;
+            found = true;
+        }
+        if (exitButton.activeSelf && exitCollider.Raycast(ray, out RaycastHit exitHit, distance))
+        {
+            button = exitCollider;
+            distance = exitHit.distance;
             found = true;
         }
         foreach (BoxCollider collider in gradeColliders)
@@ -462,6 +503,8 @@ public class VrInteractionManager : MonoBehaviour
 
         PositionButton(rotateButton, 0f, -0.15f);
         PositionButton(restartButton, 0f, -0.15f);
+        PositionButton(gradeMenuButton, -0.36f, 0.16f);
+        PositionButton(exitButton, 0.36f, 0.16f);
         for (int grade = 0; grade < gradeButtons.Length; grade++)
         {
             int column = grade < 7 ? grade : grade - 7;
@@ -502,6 +545,7 @@ public class VrInteractionManager : MonoBehaviour
             statusText.text += "\nDirection: " + (horizontal ? "horizontal" : "vertical");
         rotateButton.SetActive(gameManager.gameState == GameState.PlacingShip);
         restartButton.SetActive(gameManager.gameState == GameState.GameOver);
+        gradeMenuButton.SetActive(gameManager.gameState != GameState.SelectingDifficulty);
         foreach (GameObject button in gradeButtons)
             button.SetActive(gameManager.gameState == GameState.SelectingDifficulty);
         for (int index = 0; index < answerButtons.Length; index++)

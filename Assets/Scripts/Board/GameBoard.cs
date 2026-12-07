@@ -117,18 +117,8 @@ public class GameBoard : MonoBehaviour
     {
         List<int> postions;
 
-        if(!TryBuildPlacement(ship.shipSize, startposition, isHorizontal, out postions))
-        {
+        if (!ValidatePlacement(ship, startposition, startposition, isHorizontal, out postions))
             return;
-        }
-
-        foreach( int positionNumber in postions)
-        {
-            if (CheckPositionOccupied(positionNumber))
-            {
-                return;
-            }
-        }
 
         foreach(int positionNumber in postions)
         {
@@ -217,6 +207,11 @@ public class GameBoard : MonoBehaviour
             if (CheckPositionOccupied(positionNumber))
             {
                 return false;
+            }
+            foreach (int adjacent in GetAdjacentpositions(positionNumber))
+            {
+                if (CheckPositionOccupied(adjacent))
+                    return false;
             }
         }
 

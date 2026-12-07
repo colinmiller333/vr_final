@@ -29,13 +29,15 @@ public class BattleshipSceneIntegrationTests
         yield return null;
 
         GameManager game = Object.FindFirstObjectByType<GameManager>();
-        VrInteractionManager interaction = start.GetComponent<VrInteractionManager>();
+        VrInteractionManager interaction = start.GetComponentInChildren<VrInteractionManager>();
         Assert.IsNotNull(interaction);
         Assert.AreEqual(GameState.SelectingDifficulty, game.gameState);
         AssertButtonTarget(interaction, "gradeColliders", 12);
         Assert.IsTrue(game.SelectGrade(12));
         AssertGridTarget(interaction, "playerGrid", false);
-        foreach (int position in new[] { 1, 11, 21, 31, 41 })
+        AssertGridMatchesSurface(interaction, "playerGrid", model, "Cube.007__0");
+        AssertGridMatchesSurface(interaction, "enemyGrid", model, "Cube.011__0");
+        foreach (int position in new[] { 1, 21, 41, 61, 81 })
             Assert.IsTrue(game.SubmitPlacement(position, true));
 
         yield return null;
@@ -47,22 +49,71 @@ public class BattleshipSceneIntegrationTests
         AssertGridTarget(interaction, "enemyGrid", true);
         Assert.IsTrue(game.FireAt(1));
         Assert.IsFalse(game.FireAt(1));
-        game.RestartGame();
+        AssertNamedButtonTarget(interaction, "gradeMenuCollider");
+        ActivateButton(interaction, "gradeMenuCollider");
         Assert.AreEqual(GameState.SelectingDifficulty, game.gameState);
+        Assert.AreEqual(0, game.gameBoard.PlacedShipCount);
+        yield return null;
+        AssertNamedButtonTarget(interaction, "exitCollider");
+        ActivateButton(interaction, "exitCollider");
+        yield return null;
+        Assert.IsFalse(game.gameObject.activeSelf);
+        Assert.IsNull(start.GetComponentInChildren<VrInteractionManager>());
+        Assert.AreEqual(2, start.GetComponentsInChildren<PokeInteractable>().Length);
+        typeof(BattleshipStart).GetMethod("OnTouchStateChanged",
+            BindingFlags.NonPublic | BindingFlags.Instance).Invoke(start, new object[] {
+                new InteractableStateChangeArgs(InteractableState.Hover, InteractableState.Select) });
+        yield return null;
+        Assert.IsTrue(game.gameObject.activeSelf);
+        Assert.AreEqual(GameState.SelectingDifficulty, game.gameState);
+        Assert.AreEqual(0, game.gameBoard.PlacedShipCount);
+        Assert.IsNotNull(start.GetComponentInChildren<VrInteractionManager>());
         yield return new ExitPlayMode();
+    }
+
+    private static void ActivateButton(VrInteractionManager interaction, string name)
+    {
+        BoxCollider button = (BoxCollider)typeof(VrInteractionManager).GetField(name,
+            BindingFlags.NonPublic | BindingFlags.Instance).GetValue(interaction);
+        typeof(VrInteractionManager).GetMethod("ActivateButton",
+            BindingFlags.NonPublic | BindingFlags.Instance).Invoke(interaction, new object[] { button });
+    }
+
+    private static void AssertNamedButtonTarget(VrInteractionManager interaction, string name)
+    {
+        BoxCollider button = (BoxCollider)typeof(VrInteractionManager).GetField(name,
+            BindingFlags.NonPublic | BindingFlags.Instance).GetValue(interaction);
+        AssertButtonTarget(interaction, button);
     }
 
     private static void AssertButtonTarget(VrInteractionManager interaction, string name, int index)
     {
         BoxCollider[] buttons = (BoxCollider[])typeof(VrInteractionManager).GetField(name,
             BindingFlags.NonPublic | BindingFlags.Instance).GetValue(interaction);
-        BoxCollider button = buttons[index];
+        AssertButtonTarget(interaction, buttons[index]);
+    }
+
+    private static void AssertButtonTarget(VrInteractionManager interaction, BoxCollider button)
+    {
         Physics.SyncTransforms();
         object[] args = { new Ray(button.transform.position - button.transform.forward,
             button.transform.forward), 0, false, null, 0f };
         Assert.IsTrue((bool)typeof(VrInteractionManager).GetMethod("FindTarget",
             BindingFlags.NonPublic | BindingFlags.Instance).Invoke(interaction, args));
         Assert.AreSame(button, args[3]);
+    }
+
+    private static void AssertGridMatchesSurface(VrInteractionManager interaction, string name,
+        GameObject model, string surfaceName)
+    {
+        object grid = typeof(VrInteractionManager).GetField(name,
+            BindingFlags.NonPublic | BindingFlags.Instance).GetValue(interaction);
+        Bounds actual = (Bounds)grid.GetType().GetField("bounds").GetValue(grid);
+        Renderer surface = System.Array.Find(model.GetComponentsInChildren<Renderer>(true),
+            renderer => renderer.name == surfaceName);
+        Assert.IsNotNull(surface);
+        Assert.That(Vector3.Distance(actual.center, surface.bounds.center), Is.LessThan(0.001f));
+        Assert.That(Vector3.Distance(actual.size, surface.bounds.size), Is.LessThan(0.001f));
     }
 
     private static void AssertGridTarget(VrInteractionManager interaction, string name, bool enemy)

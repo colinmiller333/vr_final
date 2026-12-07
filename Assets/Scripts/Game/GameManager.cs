@@ -22,7 +22,7 @@ public class GameManager : MonoBehaviour
 
     private ShipManager playerFleet;
     private ShipManager opponentFleet;
-    private readonly List<int> computerShots = new List<int>();
+    private ComputerTargeting computerTargeting;
 
     private void Start()
     {
@@ -51,9 +51,10 @@ public class GameManager : MonoBehaviour
 
         gameBoard.ClearBoard();
         OpponentBoard.ClearBoard();
-        computerShots.Clear();
-        for (int position = 1; position <= 100; position++)
-            computerShots.Add(position);
+        List<int> shipSizes = new List<int>();
+        foreach (Ships ship in playerFleet.ships)
+            shipSizes.Add(ship.shipSize);
+        computerTargeting = new ComputerTargeting(shipSizes);
 
         currentPlayer = 1;
         requiredPosition = 0;
@@ -179,7 +180,7 @@ public class GameManager : MonoBehaviour
         int target = requiredPosition == 0 ? startPosition : requiredPosition;
         if (!gameBoard.PlaceShip(currentShip, target, startPosition, isHorizontal))
         {
-            Status = "That ship does not fit there. Try another cell or rotate.";
+            Status = "Ships cannot overlap or touch sides. Try another cell or rotate.";
             Changed?.Invoke();
             return false;
         }
@@ -260,9 +261,15 @@ public class GameManager : MonoBehaviour
     private void ComputerTurn(string playerMessage)
     {
         currentPlayer = 2;
-        int index = Random.Range(0, computerShots.Count);
-        int computerPosition = computerShots[index];
-        computerShots.RemoveAt(index);
+        if (!computerTargeting.TryChooseShot(out int computerPosition))
+        {
+            Debug.LogError("Computer could not find a valid shot from its recorded results.", this);
+            Status = "Computer turn failed. Restart the game.";
+            isGameOver = true;
+            gameState = GameState.GameOver;
+            Changed?.Invoke();
+            return;
+        }
         GameBoard.ShotResult computerResult = gameBoard.Attack(computerPosition, out Ships playerSunk);
         if (computerResult == GameBoard.ShotResult.Invalid || computerResult == GameBoard.ShotResult.AlreadyAttacked)
         {
@@ -273,6 +280,7 @@ public class GameManager : MonoBehaviour
             Changed?.Invoke();
             return;
         }
+        computerTargeting.RecordShot(computerPosition, computerResult, playerSunk);
 
         string computerMessage = "Computer fired at " + FormatPosition(computerPosition) + ": " +
                                  DescribeShot(computerResult, playerSunk);
@@ -293,7 +301,7 @@ public class GameManager : MonoBehaviour
     private string PlacementInstructions()
     {
         return "Place " + currentShip.shipName + " (" + currentShip.shipSize +
-               ") on YOUR board.\nPress A or X to rotate; trigger selects a starting cell.";
+               ") on YOUR board. Ships cannot touch sides.\nPress A or X to rotate; trigger selects a starting cell.";
     }
 
     private static string DescribeShot(GameBoard.ShotResult result, Ships sunkShip)
