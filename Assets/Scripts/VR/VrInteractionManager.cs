@@ -8,6 +8,12 @@ public class VrInteractionManager : MonoBehaviour
     private sealed class Grid
     {
         public Bounds bounds;
+        public Vector3 center;
+        public Vector3 right;
+        public Vector3 up;
+        public Vector3 normal;
+        public float width;
+        public float height;
         public Renderer[] cells = new Renderer[100];
         public TMP_Text title;
     }
@@ -61,22 +67,14 @@ public class VrInteractionManager : MonoBehaviour
             return false;
         }
 
-        Transform first = model.transform.Find("base_001");
-        Transform second = model.transform.Find("base_002");
-        Renderer firstRenderer = first != null ? first.GetComponent<Renderer>() : null;
-        Renderer secondRenderer = second != null ? second.GetComponent<Renderer>() : null;
-        if (firstRenderer == null || secondRenderer == null)
+        Renderer[] renderers = model.GetComponentsInChildren<Renderer>(true);
+        Renderer first = System.Array.Find(renderers, renderer => renderer.name == "Cube.007__0");
+        Renderer second = System.Array.Find(renderers, renderer => renderer.name == "Cube.008__0");
+        Renderer firstVertical = System.Array.Find(renderers, renderer => renderer.name == "Cube.010__0");
+        Renderer secondVertical = System.Array.Find(renderers, renderer => renderer.name == "Cube.011__0");
+        if (first == null || second == null || firstVertical == null || secondVertical == null)
         {
             Debug.LogError("Battleship VR could not find both board surfaces.", this);
-            return false;
-        }
-
-        Bounds firstBounds = firstRenderer.bounds;
-        Bounds secondBounds = secondRenderer.bounds;
-        if (firstBounds.size.x <= 0f || firstBounds.size.z <= 0f ||
-            secondBounds.size.x <= 0f || secondBounds.size.z <= 0f)
-        {
-            Debug.LogError("Battleship VR board surfaces have invalid dimensions.", this);
             return false;
         }
 
@@ -87,13 +85,21 @@ public class VrInteractionManager : MonoBehaviour
             return false;
         }
 
+        bool firstIsPlayer = (first.bounds.center - viewer.transform.position).sqrMagnitude <=
+                             (second.bounds.center - viewer.transform.position).sqrMagnitude;
+        Bounds playerBounds = firstIsPlayer ? first.bounds : second.bounds;
+        Bounds enemyBounds = firstIsPlayer ? secondVertical.bounds : firstVertical.bounds;
+        if (playerBounds.size.x <= 0f || playerBounds.size.z <= 0f ||
+            enemyBounds.size.y <= 0f || enemyBounds.size.z <= 0f ||
+            enemyBounds.size.x >= enemyBounds.size.z)
+        {
+            Debug.LogError("Battleship VR board surfaces have invalid dimensions or orientation.", this);
+            return false;
+        }
         gameManager = manager;
         CreateMaterials(materialTemplate);
-
-        bool firstIsPlayer = (firstBounds.center - viewer.transform.position).sqrMagnitude <=
-                             (secondBounds.center - viewer.transform.position).sqrMagnitude;
-        playerGrid = CreateGrid(firstIsPlayer ? firstBounds : secondBounds, "YOUR FLEET");
-        enemyGrid = CreateGrid(firstIsPlayer ? secondBounds : firstBounds, "ENEMY");
+        playerGrid = CreateGrid(playerBounds, "YOUR FLEET", false, viewer.transform.position);
+        enemyGrid = CreateGrid(enemyBounds, "ENEMY", true, viewer.transform.position);
         CreateStatusPanel(playerGrid.bounds, enemyGrid.bounds);
         controllers = new[]
         {
@@ -152,12 +158,21 @@ public class VrInteractionManager : MonoBehaviour
         return material;
     }
 
-    private Grid CreateGrid(Bounds bounds, string title)
+    private Grid CreateGrid(Bounds bounds, string title, bool vertical, Vector3 viewerPosition)
     {
         Grid grid = new Grid { bounds = bounds };
-        float width = bounds.size.x / 10f;
-        float depth = bounds.size.z / 10f;
-        float surfaceY = bounds.max.y + 0.012f;
+        grid.normal = vertical
+            ? (viewerPosition.x >= bounds.center.x ? Vector3.right : Vector3.left)
+            : Vector3.up;
+        grid.right = vertical ? Vector3.Cross(grid.normal, Vector3.up) : Vector3.right;
+        grid.up = vertical ? Vector3.up : Vector3.forward;
+        grid.width = vertical ? bounds.size.z : bounds.size.x;
+        grid.height = vertical ? bounds.size.y : bounds.size.z;
+        grid.center = bounds.center + grid.normal *
+            ((vertical ? bounds.extents.x : bounds.extents.y) + 0.001f);
+        float width = grid.width / 10f;
+        float height = grid.height / 10f;
+        Quaternion rotation = Quaternion.LookRotation(grid.up, grid.normal);
 
         for (int row = 0; row < 10; row++)
         {
@@ -166,9 +181,10 @@ public class VrInteractionManager : MonoBehaviour
                 GameObject tile = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 tile.name = title + " " + (char)('A' + row) + (column + 1);
                 tile.transform.SetParent(transform, false);
-                tile.transform.position = new Vector3(bounds.min.x + (column + 0.5f) * width,
-                    surfaceY, bounds.min.z + (row + 0.5f) * depth);
-                tile.transform.localScale = new Vector3(width * 0.93f, 0.004f, depth * 0.93f);
+                tile.transform.SetPositionAndRotation(grid.center +
+                    grid.right * ((column + 0.5f) * width - grid.width * 0.5f) +
+                    grid.up * ((row + 0.5f) * height - grid.height * 0.5f), rotation);
+                tile.transform.localScale = new Vector3(width * 0.93f, 0.001f, height * 0.93f);
                 Destroy(tile.GetComponent<Collider>());
                 grid.cells[row * 10 + column] = tile.GetComponent<Renderer>();
             }
@@ -177,37 +193,40 @@ public class VrInteractionManager : MonoBehaviour
         for (int index = 0; index < 10; index++)
         {
             CreateGridLabel(((char)('A' + index)).ToString(),
-                new Vector3(bounds.min.x - width * 0.45f, surfaceY + 0.004f,
-                    bounds.min.z + (index + 0.5f) * depth), width, depth);
+                grid.center + grid.right * (-grid.width * 0.5f - width * 0.45f) +
+                grid.up * ((index + 0.5f) * height - grid.height * 0.5f) +
+                grid.normal * 0.001f, width, height, rotation);
             CreateGridLabel((index + 1).ToString(),
-                new Vector3(bounds.min.x + (index + 0.5f) * width, surfaceY + 0.004f,
-                    bounds.min.z - depth * 0.45f), width, depth);
+                grid.center + grid.right * ((index + 0.5f) * width - grid.width * 0.5f) +
+                grid.up * (-grid.height * 0.5f - height * 0.45f) +
+                grid.normal * 0.001f, width, height, rotation);
         }
 
         GameObject titleObject = new GameObject(title + " Label");
         titleObject.transform.SetParent(transform, false);
-        titleObject.transform.position = new Vector3(bounds.center.x, surfaceY + 0.10f, bounds.center.z);
+        titleObject.transform.position = grid.center + grid.up * (grid.height * 0.5f + 0.025f) +
+            grid.normal * 0.005f;
         grid.title = titleObject.AddComponent<TextMeshPro>();
         grid.title.text = title;
-        grid.title.fontSize = 0.18f;
+        grid.title.fontSize = 0.08f;
         grid.title.alignment = TextAlignmentOptions.Center;
         grid.title.color = Color.yellow;
-        grid.title.rectTransform.sizeDelta = new Vector2(bounds.size.x, 0.07f);
+        grid.title.rectTransform.sizeDelta = new Vector2(grid.width, 0.04f);
         return grid;
     }
 
-    private void CreateGridLabel(string text, Vector3 position, float width, float depth)
+    private void CreateGridLabel(string text, Vector3 position, float width, float height, Quaternion rotation)
     {
         GameObject labelObject = new GameObject("Coordinate " + text);
         labelObject.transform.SetParent(transform, false);
         labelObject.transform.position = position;
-        labelObject.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+        labelObject.transform.rotation = rotation * Quaternion.Euler(90f, 0f, 0f);
         TextMeshPro label = labelObject.AddComponent<TextMeshPro>();
         label.text = text;
-        label.fontSize = 0.09f;
+        label.fontSize = 0.04f;
         label.color = Color.white;
         label.alignment = TextAlignmentOptions.Center;
-        label.rectTransform.sizeDelta = new Vector2(width, depth);
+        label.rectTransform.sizeDelta = new Vector2(width, height);
     }
 
     private void CreateStatusPanel(Bounds player, Bounds enemy)
@@ -414,13 +433,14 @@ public class VrInteractionManager : MonoBehaviour
     private static bool TryGridHit(Grid grid, Ray ray, float maxDistance, out int position, out float distance)
     {
         position = 0;
-        Plane plane = new Plane(Vector3.up, new Vector3(0f, grid.bounds.max.y + 0.014f, 0f));
+        Plane plane = new Plane(grid.normal, grid.center + grid.normal * 0.0005f);
         if (!plane.Raycast(ray, out distance) || distance > maxDistance)
             return false;
 
         Vector3 point = ray.GetPoint(distance);
-        float x = (point.x - grid.bounds.min.x) / grid.bounds.size.x;
-        float z = (point.z - grid.bounds.min.z) / grid.bounds.size.z;
+        Vector3 offset = point - grid.center;
+        float x = Vector3.Dot(offset, grid.right) / grid.width + 0.5f;
+        float z = Vector3.Dot(offset, grid.up) / grid.height + 0.5f;
         if (x < 0f || x >= 1f || z < 0f || z >= 1f)
             return false;
 

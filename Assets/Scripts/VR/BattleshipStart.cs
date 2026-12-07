@@ -24,10 +24,10 @@ public class BattleshipStart : MonoBehaviour
             return;
         }
 
-        foreach (string partName in new[] { "base_001", "base_002" })
+        Renderer[] renderers = battleshipModel.GetComponentsInChildren<Renderer>(true);
+        foreach (string partName in new[] { "Cube.007__0", "Cube.008__0" })
         {
-            Transform board = battleshipModel.transform.Find(partName);
-            Renderer boardRenderer = board != null ? board.GetComponent<Renderer>() : null;
+            Renderer boardRenderer = System.Array.Find(renderers, renderer => renderer.name == partName);
             if (boardRenderer == null)
             {
                 Debug.LogError("Battleship model is missing the board renderer " + partName, this);
