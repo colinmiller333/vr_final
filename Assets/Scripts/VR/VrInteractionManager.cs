@@ -100,19 +100,32 @@ public class VrInteractionManager : MonoBehaviour
             CreateController(XRNode.LeftHand, leftController),
             CreateController(XRNode.RightHand, rightController)
         };
-        foreach (string shipGroupName in new[] { "ships_001", "ships_002" })
+        foreach (Transform part in model.transform)
         {
-            Transform shipGroup = model.transform.Find(shipGroupName);
-            if (shipGroup != null && shipGroup.gameObject.activeSelf)
+            if (IsModelGamePiece(part.name) && part.gameObject.activeSelf)
             {
-                hiddenModelShips.Add(shipGroup.gameObject);
-                shipGroup.gameObject.SetActive(false);
+                hiddenModelShips.Add(part.gameObject);
+                part.gameObject.SetActive(false);
             }
         }
         gameManager.Changed += Refresh;
         initialized = true;
         Refresh();
         return true;
+    }
+
+    private static bool IsModelGamePiece(string name)
+    {
+        foreach (string prefix in new[]
+        {
+            "ships_", "carrier_", "battleship_", "crusier_", "submarine_",
+            "destroyer_", "hit_", "miss_", "killzone_"
+        })
+        {
+            if (name.StartsWith(prefix, System.StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     private void CreateMaterials(Material template)
